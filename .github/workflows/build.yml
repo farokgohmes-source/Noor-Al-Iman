@@ -1,0 +1,496 @@
+name: Build Noor Al Iman
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      - name: Create Android App
+        run: |
+          flutter create --platforms=android \
+            --org com.abusalsabil nooraliman
+          cd nooraliman
+          flutter pub add quran
+          sed -i 's/android:label="nooraliman"/android:label="نور الإيمان"/g' android/app/src/main/AndroidManifest.xml
+
+      - name: Create Islamic Application
+        run: |
+          cat > nooraliman/lib/main.dart <<'DART'
+          import 'package:flutter/material.dart';
+          import 'package:quran/quran.dart' as quran;
+
+          const green = Color(0xFF064E3B);
+          const gold = Color(0xFFEAC76A);
+          const cream = Color(0xFFFFFBEE);
+
+          void main() => runApp(const NoorApp());
+
+          class NoorApp extends StatelessWidget {
+            const NoorApp({super.key});
+
+            @override
+            Widget build(BuildContext context) {
+              return MaterialApp(
+                debugShowCheckedModeBanner: false,
+                title: 'نور الإيمان',
+                theme: ThemeData(
+                  colorSchemeSeed: green,
+                  scaffoldBackgroundColor: cream,
+                  appBarTheme: const AppBarTheme(
+                    backgroundColor: green,
+                    foregroundColor: gold,
+                    centerTitle: true,
+                  ),
+                ),
+                builder: (context, child) => Directionality(
+                  textDirection: TextDirection.rtl,
+                  child: child!,
+                ),
+                home: const Home(),
+              );
+            }
+          }
+
+          class Home extends StatelessWidget {
+            const Home({super.key});
+
+            @override
+            Widget build(BuildContext context) {
+              final items = [
+                'القرآن الكريم',
+                'تفسير القرآن',
+                'الحديث وشروحه',
+                'قصص القرآن',
+                'قصص التابعين',
+                'قصص الأنبياء',
+                'مواقيت الصلاة',
+                'بوصلة القبلة',
+                'الأذكار',
+                'المسبحة الإلكترونية',
+                'الأدعية',
+                'عن التطبيق',
+              ];
+
+              final icons = [
+                Icons.menu_book,
+                Icons.auto_stories,
+                Icons.library_books,
+                Icons.book,
+                Icons.groups,
+                Icons.star,
+                Icons.access_time,
+                Icons.explore,
+                Icons.favorite,
+                Icons.touch_app,
+                Icons.volunteer_activism,
+                Icons.info,
+              ];
+
+              return Scaffold(
+                appBar: AppBar(
+                  title: const Text(
+                    'نور الإيمان',
+                    style: TextStyle(
+                      fontSize: 27,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+                body: SafeArea(
+                  child: ListView(
+                    padding: const EdgeInsets.all(14),
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(22),
+                        decoration: BoxDecoration(
+                          gradient: const LinearGradient(
+                            colors: [
+                              green,
+                              Color(0xFF0B7658),
+                            ],
+                          ),
+                          borderRadius: BorderRadius.circular(24),
+                          border: Border.all(color: gold, width: 2),
+                        ),
+                        child: const Column(
+                          children: [
+                            Icon(
+                              Icons.mosque,
+                              size: 58,
+                              color: gold,
+                            ),
+                            SizedBox(height: 12),
+                            Text(
+                              'بسم الله الرحمن الرحيم',
+                              style: TextStyle(
+                                color: gold,
+                                fontSize: 23,
+                              ),
+                            ),
+                            SizedBox(height: 12),
+                            Text(
+                              '﴿ أَلَا بِذِكْرِ اللَّهِ تَطْمَئِنُّ الْقُلُوبُ ﴾',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 21,
+                                height: 1.8,
+                              ),
+                            ),
+                            Text(
+                              'سورة الرعد • ٢٨',
+                              style: TextStyle(color: gold),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 18),
+                      GridView.builder(
+                        shrinkWrap: true,
+                        physics: const NeverScrollableScrollPhysics(),
+                        itemCount: items.length,
+                        gridDelegate:
+                            const SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: 2,
+                          crossAxisSpacing: 12,
+                          mainAxisSpacing: 12,
+                          childAspectRatio: 1.25,
+                        ),
+                        itemBuilder: (context, i) {
+                          final active = [0, 8, 9, 10, 11].contains(i);
+                          return Material(
+                            color: green,
+                            borderRadius: BorderRadius.circular(20),
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(20),
+                              onTap: () {
+                                Widget page;
+                                if (i == 0) {
+                                  page = const QuranPage();
+                                } else if (i == 9) {
+                                  page = const CounterPage();
+                                } else if (i == 8) {
+                                  page = TextPage(
+                                    items[i],
+                                    'سبحان الله\n\n'
+                                    'الحمد لله\n\n'
+                                    'لا إله إلا الله\n\n'
+                                    'الله أكبر\n\n'
+                                    'سبحان الله وبحمده\n\n'
+                                    'سبحان الله العظيم\n\n'
+                                    'لا حول ولا قوة إلا بالله',
+                                  );
+                                } else if (i == 10) {
+                                  page = TextPage(
+                                    items[i],
+                                    'رَبَّنَا آتِنَا فِي الدُّنْيَا '
+                                    'حَسَنَةً وَفِي الْآخِرَةِ حَسَنَةً '
+                                    'وَقِنَا عَذَابَ النَّارِ\n'
+                                    'البقرة: ٢٠١\n\n'
+                                    'رَبِّ زِدْنِي عِلْمًا\n'
+                                    'طه: ١١٤',
+                                  );
+                                } else if (i == 11) {
+                                  page = TextPage(
+                                    items[i],
+                                    'نور الإيمان\n\n'
+                                    'إعداد وإشراف\n'
+                                    'أبو سلسبيل\n\n'
+                                    'الإصدار التجريبي الأول\n\n'
+                                    'بدون صوتيات أو إعلانات\n\n'
+                                    'نص القرآن: حزمة quran',
+                                  );
+                                } else {
+                                  page = TextPage(
+                                    items[i],
+                                    'هذا القسم غير متاح بعد',
+                                  );
+                                }
+                                Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (_) => page,
+                                  ),
+                                );
+                              },
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(icons[i], color: gold, size: 34),
+                                  const SizedBox(height: 8),
+                                  Text(
+                                    items[i],
+                                    textAlign: TextAlign.center,
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                  if (!active)
+                                    const Text(
+                                      'قيد الإعداد',
+                                      style: TextStyle(
+                                        color: gold,
+                                        fontSize: 11,
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                      const SizedBox(height: 22),
+                      const Text(
+                        'إعداد وإشراف: أبو سلسبيل',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: green,
+                          fontSize: 17,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            }
+          }
+
+          class QuranPage extends StatelessWidget {
+            const QuranPage({super.key});
+
+            @override
+            Widget build(BuildContext context) {
+              return Scaffold(
+                appBar: AppBar(
+                  title: const Text('القرآن الكريم'),
+                ),
+                body: ListView.separated(
+                  itemCount: 114,
+                  separatorBuilder: (_, __) => const Divider(),
+                  itemBuilder: (context, index) {
+                    final s = index + 1;
+                    return ListTile(
+                      leading: CircleAvatar(
+                        backgroundColor: green,
+                        foregroundColor: gold,
+                        child: Text('$s'),
+                      ),
+                      title: Text(
+                        'سورة ${quran.getSurahNameArabic(s)}',
+                        style: const TextStyle(
+                          color: green,
+                          fontSize: 22,
+                        ),
+                      ),
+                      subtitle: Text(
+                        'عدد الآيات: ${quran.getVerseCount(s)}',
+                      ),
+                      trailing: const Icon(
+                        Icons.arrow_forward_ios,
+                        color: green,
+                      ),
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => SurahPage(s),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              );
+            }
+          }
+
+          class SurahPage extends StatefulWidget {
+            final int number;
+            const SurahPage(this.number, {super.key});
+
+            @override
+            State<SurahPage> createState() => _SurahState();
+          }
+
+          class _SurahState extends State<SurahPage> {
+            double size = 26;
+
+            @override
+            Widget build(BuildContext context) {
+              final s = widget.number;
+              return Scaffold(
+                appBar: AppBar(
+                  title: Text(quran.getSurahNameArabic(s)),
+                  actions: [
+                    IconButton(
+                      icon: const Icon(Icons.add),
+                      onPressed: () {
+                        if (size < 44) setState(() => size += 2);
+                      },
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.remove),
+                      onPressed: () {
+                        if (size > 18) setState(() => size -= 2);
+                      },
+                    ),
+                  ],
+                ),
+                body: ListView.builder(
+                  padding: const EdgeInsets.all(18),
+                  itemCount: quran.getVerseCount(s) + 1,
+                  itemBuilder: (context, index) {
+                    if (index == 0) {
+                      if (s == 1 || s == 9) {
+                        return const SizedBox.shrink();
+                      }
+                      return const Padding(
+                        padding: EdgeInsets.only(bottom: 22),
+                        child: Text(
+                          'بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: green,
+                            fontSize: 24,
+                          ),
+                        ),
+                      );
+                    }
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: Text(
+                        quran.getVerse(
+                          s,
+                          index,
+                          verseEndSymbol: true,
+                        ),
+                        textAlign: TextAlign.right,
+                        style: TextStyle(
+                          fontSize: size,
+                          color: green,
+                          height: 2,
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              );
+            }
+          }
+
+          class CounterPage extends StatefulWidget {
+            const CounterPage({super.key});
+
+            @override
+            State<CounterPage> createState() => _CounterState();
+          }
+
+          class _CounterState extends State<CounterPage> {
+            int count = 0;
+
+            @override
+            Widget build(BuildContext context) {
+              return Scaffold(
+                appBar: AppBar(title: const Text('المسبحة الإلكترونية')),
+                body: Center(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      const Text(
+                        'سبحان الله',
+                        style: TextStyle(fontSize: 34, color: green),
+                      ),
+                      const SizedBox(height: 25),
+                      ElevatedButton(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: green,
+                          foregroundColor: gold,
+                          minimumSize: const Size(210, 210),
+                          shape: const CircleBorder(),
+                        ),
+                        onPressed: () => setState(() => count++),
+                        child: Text(
+                          '$count',
+                          style: const TextStyle(fontSize: 55),
+                        ),
+                      ),
+                      const SizedBox(height: 25),
+                      const Text('اضغط على الدائرة للتسبيح'),
+                      TextButton.icon(
+                        onPressed: () => setState(() => count = 0),
+                        icon: const Icon(Icons.refresh),
+                        label: const Text('تصفير العداد'),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            }
+          }
+
+          class TextPage extends StatelessWidget {
+            final String title;
+            final String content;
+
+            const TextPage(this.title, this.content, {super.key});
+
+            @override
+            Widget build(BuildContext context) {
+              return Scaffold(
+                appBar: AppBar(title: Text(title)),
+                body: ListView(
+                  padding: const EdgeInsets.all(24),
+                  children: [
+                    const Icon(Icons.mosque, size: 64, color: green),
+                    const SizedBox(height: 22),
+                    SelectableText(
+                      content,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        color: green,
+                        fontSize: 23,
+                        height: 1.9,
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            }
+          }
+          DART
+
+      - name: Build APK
+        run: |
+          cd nooraliman
+          flutter build apk --release
+          cp build/app/outputs/flutter-apk/app-release.apk ../Noor-Al-Iman.apk
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Noor-Al-Iman-APK
+          path: Noor-Al-Iman.apk
+          if-no-files-found: error
