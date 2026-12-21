@@ -1,4 +1,4 @@
-name: Build Noor Al Iman
+name: Noor Al Iman V2
 
 on:
   push:
@@ -11,13 +11,14 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 35
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Setup Java
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
@@ -27,25 +28,55 @@ jobs:
         with:
           channel: stable
 
-      - name: Create Android App
+      - name: Create Android Application
         run: |
-          flutter create --platforms=android \
-            --org com.abusalsabil nooraliman
+          flutter create --platforms=android --org com.abusalsabil nooraliman
           cd nooraliman
+
           flutter pub add quran
+          flutter pub add adhan
+          flutter pub add geolocator
+          flutter pub add flutter_compass
+          flutter pub add shared_preferences
+
           sed -i 's/android:label="nooraliman"/android:label="نور الإيمان"/g' android/app/src/main/AndroidManifest.xml
 
-      - name: Create Islamic Application
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("android/app/src/main/AndroidManifest.xml")
+          text = p.read_text()
+          permissions = """
+              <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
+              <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
+              <uses-feature android:name="android.hardware.sensor.compass" android:required="false"/>
+          """
+          text = text.replace("<application", permissions + "\n    <application", 1)
+          p.write_text(text)
+          PY
+
+      - name: Create Application Code
         run: |
           cat > nooraliman/lib/main.dart <<'DART'
+          import 'dart:math' as math;
           import 'package:flutter/material.dart';
           import 'package:quran/quran.dart' as quran;
+          import 'package:adhan/adhan.dart';
+          import 'package:geolocator/geolocator.dart';
+          import 'package:flutter_compass/flutter_compass.dart';
+          import 'package:shared_preferences/shared_preferences.dart';
 
-          const green = Color(0xFF064E3B);
-          const gold = Color(0xFFEAC76A);
-          const cream = Color(0xFFFFFBEE);
+          const green = Color(0xFF064C3A);
+          const darkGreen = Color(0xFF033529);
+          const gold = Color(0xFFE8C66B);
+          const cream = Color(0xFFFFFBF0);
 
-          void main() => runApp(const NoorApp());
+          late SharedPreferences prefs;
+
+          Future<void> main() async {
+            WidgetsFlutterBinding.ensureInitialized();
+            prefs = await SharedPreferences.getInstance();
+            runApp(const NoorApp());
+          }
 
           class NoorApp extends StatelessWidget {
             const NoorApp({super.key});
@@ -56,6 +87,7 @@ jobs:
                 debugShowCheckedModeBanner: false,
                 title: 'نور الإيمان',
                 theme: ThemeData(
+                  useMaterial3: true,
                   colorSchemeSeed: green,
                   scaffoldBackgroundColor: cream,
                   appBarTheme: const AppBarTheme(
@@ -68,17 +100,24 @@ jobs:
                   textDirection: TextDirection.rtl,
                   child: child!,
                 ),
-                home: const Home(),
+                home: const HomePage(),
               );
             }
           }
 
-          class Home extends StatelessWidget {
-            const Home({super.key});
+          void openPage(BuildContext context, Widget page) {
+            Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => page),
+            );
+          }
+
+          class HomePage extends StatelessWidget {
+            const HomePage({super.key});
 
             @override
             Widget build(BuildContext context) {
-              final items = [
+              final titles = [
                 'القرآن الكريم',
                 'تفسير القرآن',
                 'الحديث وشروحه',
@@ -108,12 +147,40 @@ jobs:
                 Icons.info,
               ];
 
+              final pages = <Widget>[
+                const QuranIndex(),
+                const LibraryPage('تفسير القرآن', tafsir),
+                const LibraryPage('الحديث وشروحه', hadith),
+                const LibraryPage('قصص القرآن', quranStories),
+                const LibraryPage('قصص التابعين', followers),
+                const LibraryPage('قصص الأنبياء', prophets),
+                const LocationPage(compass: false),
+                const LocationPage(compass: true),
+                const LibraryPage('الأذكار', azkar),
+                const CounterPage(),
+                const LibraryPage('الأدعية', duas),
+                const ReadingPage(
+                  'عن التطبيق',
+                  'نور الإيمان\n\n'
+                  'إعداد وإشراف\n'
+                  'أبو سلسبيل\n\n'
+                  'الإصدار الثاني التجريبي\n\n'
+                  'تطبيق إسلامي للقراءة والعبادة.\n\n'
+                  'بدون إعلانات أو صوتيات.\n\n'
+                  'النص القرآني من مكتبة quran.\n\n'
+                  'التفاسير والقصص والشروح مختصرات تعليمية، '
+                  'وليست نسخًا كاملة من الكتب.\n\n'
+                  'حساب الصلاة بواسطة مكتبة adhan.\n\n'
+                  'نسأل الله القبول والإخلاص.',
+                ),
+              ];
+
               return Scaffold(
                 appBar: AppBar(
                   title: const Text(
-                    'نور الإيمان',
+                    'نــور الإيمــان',
                     style: TextStyle(
-                      fontSize: 27,
+                      fontSize: 26,
                       fontWeight: FontWeight.bold,
                     ),
                   ),
@@ -126,24 +193,18 @@ jobs:
                         padding: const EdgeInsets.all(22),
                         decoration: BoxDecoration(
                           gradient: const LinearGradient(
-                            colors: [
-                              green,
-                              Color(0xFF0B7658),
-                            ],
+                            colors: [darkGreen, green],
                           ),
                           borderRadius: BorderRadius.circular(24),
                           border: Border.all(color: gold, width: 2),
                         ),
                         child: const Column(
                           children: [
-                            Icon(
-                              Icons.mosque,
-                              size: 58,
-                              color: gold,
-                            ),
-                            SizedBox(height: 12),
+                            Icon(Icons.mosque, color: gold, size: 65),
+                            SizedBox(height: 10),
                             Text(
-                              'بسم الله الرحمن الرحيم',
+                              'بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ',
+                              textAlign: TextAlign.center,
                               style: TextStyle(
                                 color: gold,
                                 fontSize: 23,
@@ -166,301 +227,47 @@ jobs:
                           ],
                         ),
                       ),
-                      const SizedBox(height: 18),
+                      const SizedBox(height: 16),
                       GridView.builder(
                         shrinkWrap: true,
                         physics: const NeverScrollableScrollPhysics(),
-                        itemCount: items.length,
+                        itemCount: titles.length,
                         gridDelegate:
                             const SliverGridDelegateWithFixedCrossAxisCount(
                           crossAxisCount: 2,
-                          crossAxisSpacing: 12,
                           mainAxisSpacing: 12,
-                          childAspectRatio: 1.25,
+                          crossAxisSpacing: 12,
+                          mainAxisExtent: 140,
                         ),
                         itemBuilder: (context, i) {
-          final active = i != 6 && i != 7;
+                          return Material(
+                            color: green,
                             borderRadius: BorderRadius.circular(20),
                             child: InkWell(
                               borderRadius: BorderRadius.circular(20),
-                              onTap: () {
-                                Widget page;
-                                                               if (i == 1) {
-                                  page = TextPage(
-                                    items[i],
-                                    'تفسير سورة الفاتحة\n\n'
-                                    'بسم الله الرحمن الرحيم\n'
-                                    'أبدأ مستعينًا بالله، ذي الرحمة الواسعة.\n\n'
-                                    'الحمد لله رب العالمين\n'
-                                    'الثناء الكامل لله وحده، خالق جميع المخلوقات ومدبر شؤونها.\n\n'
-                                    'الرحمن الرحيم\n'
-                                    'صاحب الرحمة الواسعة التي وسعت كل شيء.\n\n'
-                                    'مالك يوم الدين\n'
-                                    'مالك يوم القيامة الذي يحاسب فيه العباد على أعمالهم.\n\n'
-                                    'إياك نعبد وإياك نستعين\n'
-                                    'نخص الله وحده بالعبادة والاستعانة.\n\n'
-                                    'اهدنا الصراط المستقيم\n'
-                                    'نسأل الله الهداية والثبات على الطريق الحق.\n\n'
-                                    'صراط الذين أنعمت عليهم غير المغضوب عليهم ولا الضالين\n'
-                                    'طريق أهل الإيمان والطاعة، بعيدًا عن طريق من عرف الحق وتركه أو ضل عنه.\n\n'
-                                    '━━━━━━━━━━━━\n\n'
-                                    'تفسير سورة الإخلاص\n\n'
-                                    'قل هو الله أحد\n'
-                                    'الله واحد لا شريك له.\n\n'
-                                    'الله الصمد\n'
-                                    'السيد الكامل الذي تفتقر إليه جميع الخلائق.\n\n'
-                                    'لم يلد ولم يولد\n'
-                                    'تنزه الله عن الولد والوالد.\n\n'
-                                    'ولم يكن له كفوا أحد\n'
-                                    'ليس لله مثيل ولا نظير.\n\n'
-                                    'تفسير مختصر بالمعنى، للاستزادة راجع تفسير السعدي والتفسير الميسر.',
-                                  );
-                                } else if (i == 2) {
-                                  page = TextPage(
-                                    items[i],
-                                    'الحديث الأول\n\n'
-                                    'قال رسول الله ﷺ:\n\n'
-                                    '«إنما الأعمال بالنيات، وإنما لكل امرئ ما نوى»\n\n'
-                                    'رواه البخاري ومسلم، وهو جزء من الحديث.\n\n'
-                                    'الشرح:\n'
-                                    'يبين الحديث أهمية النية في الأعمال، وأن ثواب العمل يرتبط بقصد صاحبه وإخلاصه لله.\n\n'
-                                    '━━━━━━━━━━━━\n\n'
-                                    'الحديث الثاني\n\n'
-                                    '«لا يؤمن أحدكم حتى يحب لأخيه ما يحب لنفسه»\n\n'
-                                    'متفق عليه.\n\n'
-                                    'الشرح:\n'
-                                    'من كمال الإيمان أن يحب المسلم لأخيه الخير الذي يحبه لنفسه، وأن يبتعد عن الحسد والأنانية.\n\n'
-                                    '━━━━━━━━━━━━\n\n'
-                                    'الحديث الثالث\n\n'
-                                    '«من كان يؤمن بالله واليوم الآخر فليقل خيرًا أو ليصمت»\n\n'
-                                    'متفق عليه، وهو جزء من الحديث.\n\n'
-                                    'الشرح:\n'
-                                    'يدعو الحديث إلى حفظ اللسان والابتعاد عن الكلام الذي يضر الناس.\n\n'
-                                    '━━━━━━━━━━━━\n\n'
-                                    'الحديث الرابع\n\n'
-                                    '«خيركم من تعلم القرآن وعلمه»\n\n'
-                                    'رواه البخاري، رقم 5027.\n\n'
-                                    'الشرح:\n'
-                                    'يبين فضل تعلم القرآن الكريم وتعليمه للآخرين.\n\n'
-                                    '━━━━━━━━━━━━\n\n'
-                                    'الحديث الخامس\n\n'
-                                    '«الطهور شطر الإيمان»\n\n'
-                                    'رواه مسلم، رقم 223، وهو جزء من الحديث.\n\n'
-                                    'الشرح:\n'
-                                    'يدل الحديث على عظم مكانة الطهارة في الإسلام.',
-                                  );
-                                } else if (i == 3) {
-                                  page = TextPage(
-                                    items[i],
-                                    'قصة أصحاب الكهف\n\n'
-                                    'كانوا فتية آمنوا بربهم في قوم يعبدون غير الله، فاعتزلوا قومهم ولجؤوا إلى الكهف حفاظًا على إيمانهم.\n\n'
-                                    'فأنامهم الله في الكهف سنين طويلة، ثم بعثهم، لتكون قصتهم آية على قدرة الله على البعث.\n\n'
-                                    'العبرة: الثبات على الإيمان والتوكل على الله.\n\n'
-                                    'المصدر: سورة الكهف، الآيات 9-26.\n\n'
-                                    '━━━━━━━━━━━━\n\n'
-                                    'قصة أصحاب الفيل\n\n'
-                                    'أراد أصحاب الفيل هدم الكعبة، فأبطل الله كيدهم وأرسل عليهم طيرًا أبابيل ترميهم بحجارة من سجيل.\n\n'
-                                    'العبرة: قدرة الله فوق قوة جميع المخلوقات.\n\n'
-                                    'المصدر: سورة الفيل.\n\n'
-                                    '━━━━━━━━━━━━\n\n'
-                                    'قصة قارون\n\n'
-                                    'كان قارون من قوم موسى، وآتاه الله كنوزًا عظيمة، فبغى وتكبر ونسب ما أوتيه إلى علمه.\n\n'
-                                    'فخسف الله به وبداره الأرض، ولم تنفعه أمواله ولا قوته.\n\n'
-                                    'العبرة: شكر النعمة والابتعاد عن الكبر.\n\n'
-                                    'المصدر: سورة القصص، الآيات 76-82.\n\n'
-                                    '━━━━━━━━━━━━\n\n'
-                                    'قصة صاحب الجنتين\n\n'
-                                    'أعطى الله رجلًا جنتين من أعناب، فاغتر بماله وتكبر على صاحبه، وظن أن جنته لن تزول.\n\n'
-                                    'فنصحه صاحبه المؤمن بتذكر فضل الله، ثم أحيط بثمره فندم على ما فعل.\n\n'
-                                    'العبرة: المال نعمة واختبار وليس دليلًا على رضا الله.\n\n'
-                                    'المصدر: سورة الكهف، الآيات 32-44.',
-                                  );
-                                } else if (i == 4) {
-                                  page = TextPage(
-                                    items[i],
-                                    'أويس القرني رحمه الله\n\n'
-                                    'من كبار التابعين، من أهل اليمن، اشتهر ببره بأمه.\n\n'
-                                    'وقد أخبر النبي ﷺ عمر بن الخطاب رضي الله عنه بشأنه، وأرشده إلى طلب الاستغفار منه إذا لقيه.\n\n'
-                                    'العبرة: عظم منزلة بر الوالدين والإخلاص.\n\n'
-                                    'المصدر: صحيح مسلم، كتاب فضائل الصحابة، باب من فضائل أويس القرني.\n\n'
-                                    '━━━━━━━━━━━━\n\n'
-                                    'الحسن البصري رحمه الله\n\n'
-                                    'ولد في المدينة المنورة سنة 21 للهجرة، وأصبح من أشهر علماء البصرة ووعاظها.\n\n'
-                                    'عرف بالعلم والزهد والتذكير بالآخرة، وكانت مواعظه تدعو إلى محاسبة النفس والتوبة.\n\n'
-                                    'توفي سنة 110 للهجرة.\n\n'
-                                    '━━━━━━━━━━━━\n\n'
-                                    'سعيد بن المسيب رحمه الله\n\n'
-                                    'من كبار فقهاء المدينة ومن أشهر علماء التابعين، أخذ العلم عن عدد من الصحابة.\n\n'
-                                    'اشتهر بالفقه والعناية بالسنة والحرص على طلب العلم.\n\n'
-                                    '━━━━━━━━━━━━\n\n'
-                                    'عمر بن عبد العزيز رحمه الله\n\n'
-                                    'من خلفاء بني أمية، تولى الخلافة سنة 99 للهجرة.\n\n'
-                                    'اشتهر بالعدل ورد المظالم والحرص على مصالح المسلمين، واهتم بجمع السنة النبوية.\n\n'
-                                    'توفي سنة 101 للهجرة.\n\n'
-                                    '━━━━━━━━━━━━\n\n'
-                                    'محمد بن سيرين رحمه الله\n\n'
-                                    'من علماء التابعين في البصرة، عرف بالعلم والورع والتثبت في رواية الحديث.\n\n'
-                                    'توفي سنة 110 للهجرة.\n\n'
-                                    'للاستزادة: سير أعلام النبلاء للذهبي، وتراجم التابعين في الطبقات الكبرى لابن سعد.',
-                                  );
-                                } else if (i == 5) {
-                                  page = TextPage(
-                                    items[i],
-                                    'آدم عليه السلام\n\n'
-                                    'خلق الله آدم من طين وعلمه الأسماء، وأمر الملائكة بالسجود له فسجدوا إلا إبليس أبى واستكبر.\n\n'
-                                    'وسكن آدم وزوجه الجنة، ثم وسوس لهما الشيطان، فتاب آدم إلى ربه فتاب الله عليه.\n\n'
-                                    'المصدر: البقرة 30-39، والأعراف 11-25.\n\n'
-                                    '━━━━━━━━━━━━\n\n'
-                                    'نوح عليه السلام\n\n'
-                                    'دعا نوح قومه إلى عبادة الله وحده، ولبث فيهم ألف سنة إلا خمسين عامًا.\n\n'
-                                    'فأمره الله بصناعة السفينة، ونجاه ومن آمن معه من الطوفان.\n\n'
-                                    'المصدر: سورة نوح، وهود 25-49.\n\n'
-                                    '━━━━━━━━━━━━\n\n'
-                                    'إبراهيم عليه السلام\n\n'
-                                    'دعا إبراهيم قومه إلى التوحيد وترك عبادة الأصنام، وحاجهم في بطلان عبادتها.\n\n'
-                                    'وحين ألقوه في النار جعلها الله بردًا وسلامًا عليه.\n\n'
-                                    'المصدر: الأنبياء 51-73.\n\n'
-                                    '━━━━━━━━━━━━\n\n'
-                                    'يوسف عليه السلام\n\n'
-                                    'ابتلي يوسف بإلقاء إخوته له في الجب، ثم بيع في مصر، ودخل السجن رغم براءته.\n\n'
-                                    'فصبر وثبت، ومكن الله له في الأرض، ثم اجتمع بأهله وعفا عن إخوته.\n\n'
-                                    'المصدر: سورة يوسف.\n\n'
-                                    '━━━━━━━━━━━━\n\n'
-                                    'موسى عليه السلام\n\n'
-                                    'بعث الله موسى إلى فرعون يدعوه إلى عبادة الله، وأيده بالآيات.\n\n'
-                                    'فلما طارد فرعون موسى وقومه، فلق الله لهم البحر ونجاهم وأغرق فرعون وجنوده.\n\n'
-                                    'المصدر: سورة الشعراء 10-68.\n\n'
-                                    '━━━━━━━━━━━━\n\n'
-                                    'يونس عليه السلام\n\n'
-                                    'التقمه الحوت فنادى ربه في الظلمات:\n\n'
-                                    'لا إله إلا أنت سبحانك إني كنت من الظالمين.\n\n'
-                                    'فاستجاب الله له ونجاه من الغم.\n\n'
-                                    'المصدر: الأنبياء 87-88.',
-                                  );
-                                } else if (i == 8) {
-                                  page = TextPage(
-                                    items[i],
-                                    'أذكار الصباح والمساء\n\n'
-                                    'سبحان الله وبحمده\n'
-                                    'مائة مرة صباحًا ومساءً.\n'
-                                    'رواه مسلم.\n\n'
-                                    'بسم الله الذي لا يضر مع اسمه شيء في الأرض ولا في السماء وهو السميع العليم.\n'
-                                    'ثلاث مرات صباحًا ومساءً.\n'
-                                    'رواه أبو داود والترمذي.\n\n'
-                                    'قراءة سورة الإخلاص والفلق والناس ثلاث مرات صباحًا ومساءً.\n'
-                                    'رواه أبو داود والترمذي.\n\n'
-                                    '━━━━━━━━━━━━\n\n'
-                                    'سيد الاستغفار\n\n'
-                                    'اللهم أنت ربي لا إله إلا أنت، خلقتني وأنا عبدك، وأنا على عهدك ووعدك ما استطعت، أعوذ بك من شر ما صنعت، أبوء لك بنعمتك علي، وأبوء لك بذنبي، فاغفر لي، فإنه لا يغفر الذنوب إلا أنت.\n\n'
-                                    'رواه البخاري.\n\n'
-                                    '━━━━━━━━━━━━\n\n'
-                                    'أذكار النوم\n\n'
-                                    'باسمك اللهم أموت وأحيا.\n\n'
-                                    'سبحان الله 33 مرة.\n'
-                                    'الحمد لله 33 مرة.\n'
-                                    'الله أكبر 34 مرة.\n\n'
-                                    '━━━━━━━━━━━━\n\n'
-                                    'ذكر الاستيقاظ\n\n'
-                                    'الحمد لله الذي أحيانا بعدما أماتنا وإليه النشور.\n\n'
-                                    '━━━━━━━━━━━━\n\n'
-                                    'من أذكار بعد الصلاة\n\n'
-                                    'أستغفر الله، ثلاث مرات.\n\n'
-                                    'اللهم أنت السلام ومنك السلام، تباركت يا ذا الجلال والإكرام.',
-                                  );
-                                } else if (i == 10) {
-                                  page = TextPage(
-                                    items[i],
-                                    'أدعية من القرآن الكريم\n\n'
-                                    'رَبَّنَا آتِنَا فِي الدُّنْيَا حَسَنَةً وَفِي الْآخِرَةِ حَسَنَةً وَقِنَا عَذَابَ النَّارِ\n'
-                                    'البقرة: 201\n\n'
-                                    'رَبِّ زِدْنِي عِلْمًا\n'
-                                    'طه: 114\n\n'
-                                    'رَبَّنَا ظَلَمْنَا أَنْفُسَنَا وَإِنْ لَمْ تَغْفِرْ لَنَا وَتَرْحَمْنَا لَنَكُونَنَّ مِنَ الْخَاسِرِينَ\n'
-                                    'الأعراف: 23\n\n'
-                                    'رَبِّ إِنِّي لِمَا أَنْزَلْتَ إِلَيَّ مِنْ خَيْرٍ فَقِيرٌ\n'
-                                    'القصص: 24\n\n'
-                                    'رَبِّ هَبْ لِي مِنَ الصَّالِحِينَ\n'
-                                    'الصافات: 100\n\n'
-                                    '━━━━━━━━━━━━\n\n'
-                                    'أدعية من السنة النبوية\n\n'
-                                    'اللهم إني أسألك الهدى والتقى والعفاف والغنى.\n'
-                                    'رواه مسلم.\n\n'
-                                    'اللهم إنك عفو تحب العفو فاعف عني.\n'
-                                    'رواه الترمذي.\n\n'
-                                    'اللهم يا مقلب القلوب ثبت قلبي على دينك.\n'
-                                    'رواه الترمذي بلفظ: يا مقلب القلوب ثبت قلبي على دينك.',
-                                  );
-                                } else if (i == 0) {
-                                  page = const QuranPage();
-                                } else if (i == 9) {
-                                  page = const CounterPage();
-                                } else if (i == 8) {
-                                  page = TextPage(
-                                    items[i],
-                                    'سبحان الله\n\n'
-                                    'الحمد لله\n\n'
-                                    'لا إله إلا الله\n\n'
-                                    'الله أكبر\n\n'
-                                    'سبحان الله وبحمده\n\n'
-                                    'سبحان الله العظيم\n\n'
-                                    'لا حول ولا قوة إلا بالله',
-                                  );
-                                } else if (i == 10) {
-                                  page = TextPage(
-                                    items[i],
-                                    'رَبَّنَا آتِنَا فِي الدُّنْيَا '
-                                    'حَسَنَةً وَفِي الْآخِرَةِ حَسَنَةً '
-                                    'وَقِنَا عَذَابَ النَّارِ\n'
-                                    'البقرة: ٢٠١\n\n'
-                                    'رَبِّ زِدْنِي عِلْمًا\n'
-                                    'طه: ١١٤',
-                                  );
-                                } else if (i == 11) {
-                                  page = TextPage(
-                                    items[i],
-                                    'نور الإيمان\n\n'
-                                    'إعداد وإشراف\n'
-                                    'أبو سلسبيل\n\n'
-                                    'الإصدار التجريبي الأول\n\n'
-                                    'بدون صوتيات أو إعلانات\n\n'
-                                    'نص القرآن: حزمة quran',
-                                  );
-                                } else {
-                                  page = TextPage(
-                                    items[i],
-                                    'هذا القسم غير متاح بعد',
-                                  );
-                                }
-                                Navigator.push(
-                                  context,
-                                  MaterialPageRoute(
-                                    builder: (_) => page,
-                                  ),
-                                );
-                              },
-                              child: Column(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  Icon(icons[i], color: gold, size: 34),
-                                  const SizedBox(height: 8),
-                                  Text(
-                                    items[i],
-                                    textAlign: TextAlign.center,
-                                    style: const TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 16,
-                                      fontWeight: FontWeight.bold,
-                                    ),
-                                  ),
-                                  if (!active)
-                                    const Text(
-                                      'قيد الإعداد',
-                                      style: TextStyle(
-                                        color: gold,
-                                        fontSize: 11,
+                              onTap: () => openPage(context, pages[i]),
+                              child: Container(
+                                decoration: BoxDecoration(
+                                  borderRadius: BorderRadius.circular(20),
+                                  border: Border.all(color: gold),
+                                ),
+                                padding: const EdgeInsets.all(6),
+                                child: Column(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    Icon(icons[i], color: gold, size: 39),
+                                    const SizedBox(height: 12),
+                                    Text(
+                                      titles[i],
+                                      textAlign: TextAlign.center,
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 16,
+                                        fontWeight: FontWeight.bold,
                                       ),
                                     ),
-                                ],
+                                  ],
+                                ),
                               ),
                             ),
                           );
@@ -471,229 +278,4 @@ jobs:
                         'إعداد وإشراف: أبو سلسبيل',
                         textAlign: TextAlign.center,
                         style: TextStyle(
-                          color: green,
-                          fontSize: 17,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              );
-            }
-          }
-
-          class QuranPage extends StatelessWidget {
-            const QuranPage({super.key});
-
-            @override
-            Widget build(BuildContext context) {
-              return Scaffold(
-                appBar: AppBar(
-                  title: const Text('القرآن الكريم'),
-                ),
-                body: ListView.separated(
-                  itemCount: 114,
-                  separatorBuilder: (_, __) => const Divider(),
-                  itemBuilder: (context, index) {
-                    final s = index + 1;
-                    return ListTile(
-                      leading: CircleAvatar(
-                        backgroundColor: green,
-                        foregroundColor: gold,
-                        child: Text('$s'),
-                      ),
-                      title: Text(
-                        'سورة ${quran.getSurahNameArabic(s)}',
-                        style: const TextStyle(
-                          color: green,
-                          fontSize: 22,
-                        ),
-                      ),
-                      subtitle: Text(
-                        'عدد الآيات: ${quran.getVerseCount(s)}',
-                      ),
-                      trailing: const Icon(
-                        Icons.arrow_forward_ios,
-                        color: green,
-                      ),
-                      onTap: () => Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => SurahPage(s),
-                        ),
-                      ),
-                    );
-                  },
-                ),
-              );
-            }
-          }
-
-          class SurahPage extends StatefulWidget {
-            final int number;
-            const SurahPage(this.number, {super.key});
-
-            @override
-            State<SurahPage> createState() => _SurahState();
-          }
-
-          class _SurahState extends State<SurahPage> {
-            double size = 26;
-
-            @override
-            Widget build(BuildContext context) {
-              final s = widget.number;
-              return Scaffold(
-                appBar: AppBar(
-                  title: Text(quran.getSurahNameArabic(s)),
-                  actions: [
-                    IconButton(
-                      icon: const Icon(Icons.add),
-                      onPressed: () {
-                        if (size < 44) setState(() => size += 2);
-                      },
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.remove),
-                      onPressed: () {
-                        if (size > 18) setState(() => size -= 2);
-                      },
-                    ),
-                  ],
-                ),
-                body: ListView.builder(
-                  padding: const EdgeInsets.all(18),
-                  itemCount: quran.getVerseCount(s) + 1,
-                  itemBuilder: (context, index) {
-                    if (index == 0) {
-                      if (s == 1 || s == 9) {
-                        return const SizedBox.shrink();
-                      }
-                      return const Padding(
-                        padding: EdgeInsets.only(bottom: 22),
-                        child: Text(
-                          'بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            color: green,
-                            fontSize: 24,
-                          ),
-                        ),
-                      );
-                    }
-                    return Padding(
-                      padding: const EdgeInsets.only(bottom: 12),
-                      child: Text(
-                        quran.getVerse(
-                          s,
-                          index,
-                          verseEndSymbol: true,
-                        ),
-                        textAlign: TextAlign.right,
-                        style: TextStyle(
-                          fontSize: size,
-                          color: green,
-                          height: 2,
-                        ),
-                      ),
-                    );
-                  },
-                ),
-              );
-            }
-          }
-
-          class CounterPage extends StatefulWidget {
-            const CounterPage({super.key});
-
-            @override
-            State<CounterPage> createState() => _CounterState();
-          }
-
-          class _CounterState extends State<CounterPage> {
-            int count = 0;
-
-            @override
-            Widget build(BuildContext context) {
-              return Scaffold(
-                appBar: AppBar(title: const Text('المسبحة الإلكترونية')),
-                body: Center(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      const Text(
-                        'سبحان الله',
-                        style: TextStyle(fontSize: 34, color: green),
-                      ),
-                      const SizedBox(height: 25),
-                      ElevatedButton(
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: green,
-                          foregroundColor: gold,
-                          minimumSize: const Size(210, 210),
-                          shape: const CircleBorder(),
-                        ),
-                        onPressed: () => setState(() => count++),
-                        child: Text(
-                          '$count',
-                          style: const TextStyle(fontSize: 55),
-                        ),
-                      ),
-                      const SizedBox(height: 25),
-                      const Text('اضغط على الدائرة للتسبيح'),
-                      TextButton.icon(
-                        onPressed: () => setState(() => count = 0),
-                        icon: const Icon(Icons.refresh),
-                        label: const Text('تصفير العداد'),
-                      ),
-                    ],
-                  ),
-                ),
-              );
-            }
-          }
-
-          class TextPage extends StatelessWidget {
-            final String title;
-            final String content;
-
-            const TextPage(this.title, this.content, {super.key});
-
-            @override
-            Widget build(BuildContext context) {
-              return Scaffold(
-                appBar: AppBar(title: Text(title)),
-                body: ListView(
-                  padding: const EdgeInsets.all(24),
-                  children: [
-                    const Icon(Icons.mosque, size: 64, color: green),
-                    const SizedBox(height: 22),
-                    SelectableText(
-                      content,
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        color: green,
-                        fontSize: 23,
-                        height: 1.9,
-                      ),
-                    ),
-                  ],
-                ),
-              );
-            }
-          }
-          DART
-
-      - name: Build APK
-        run: |
-          cd nooraliman
-          flutter build apk --release
-          cp build/app/outputs/flutter-apk/app-release.apk ../Noor-Al-Iman.apk
-
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: Noor-Al-Iman-APK
-          path: Noor-Al-Iman.apk
-          if-no-files-found: error
+                          color: 
