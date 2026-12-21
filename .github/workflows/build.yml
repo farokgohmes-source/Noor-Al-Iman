@@ -1,1 +1,1925 @@
+name: Noor Al Iman V3
 
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Inspect existing project
+        run: |
+          echo "Existing Dart files:"
+          find lib -type f -name '*.dart' || true
+          echo "Existing application classes:"
+          grep -nE '^class |^import |^abstract class ' lib/*.dart || true
+          echo "Existing assets:"
+          find assets -type f | head -100 || true
+
+      - name: Create Flutter application
+        run: |
+          flutter create --platforms=android \
+            --org com.abusalsabil nooraliman
+
+          cd nooraliman
+
+          flutter pub add quran adhan geolocator flutter_compass shared_preferences
+
+          sed -i 's/^version: .*/version: 3.0.0+3/' pubspec.yaml
+
+          rm -f test/widget_test.dart
+
+      - name: Configure Android
+        run: |
+          cd nooraliman
+
+          python3 - <<'PY'
+          from pathlib import Path
+
+          p = Path("android/app/src/main/AndroidManifest.xml")
+          text = p.read_text()
+
+          text = text.replace(
+              'android:label="nooraliman"',
+              'android:label="نور الإيمان"'
+          )
+
+          permissions = """
+              <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
+              <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
+              <uses-feature android:name="android.hardware.sensor.compass" android:required="false"/>
+          """
+
+          text = text.replace(
+              "<application",
+              permissions + "\n    <application",
+              1
+          )
+
+          p.write_text(text)
+          PY
+
+      - name: Create Noor Al Iman V3
+        run: |
+          cat > nooraliman/lib/main.dart <<'DART'
+          import 'dart:math' as math;
+          import 'package:flutter/material.dart';
+          import 'package:flutter/services.dart';
+          import 'package:quran/quran.dart' as q;
+          import 'package:adhan/adhan.dart';
+          import 'package:geolocator/geolocator.dart';
+          import 'package:flutter_compass/flutter_compass.dart';
+          import 'package:shared_preferences/shared_preferences.dart';
+
+          const green = Color(0xFF07523D);
+          const deepGreen = Color(0xFF033A2C);
+          const gold = Color(0xFFEAC96B);
+          const cream = Color(0xFFFFFAEF);
+
+          late SharedPreferences prefs;
+
+          final nightMode = ValueNotifier<bool>(false);
+
+          Future<void> main() async {
+            WidgetsFlutterBinding.ensureInitialized();
+            prefs = await SharedPreferences.getInstance();
+            nightMode.value = prefs.getBool('night') ?? false;
+            runApp(const NoorApp());
+          }
+
+          class NoorApp extends StatelessWidget {
+            const NoorApp({super.key});
+
+            @override
+            Widget build(BuildContext context) {
+              return ValueListenableBuilder<bool>(
+                valueListenable: nightMode,
+                builder: (context, dark, child) {
+                  return MaterialApp(
+                    debugShowCheckedModeBanner: false,
+                    title: 'نور الإيمان',
+                    theme: ThemeData(
+                      useMaterial3: true,
+                      colorSchemeSeed: green,
+                      brightness: Brightness.light,
+                      scaffoldBackgroundColor: cream,
+                      appBarTheme: const AppBarTheme(
+                        backgroundColor: green,
+                        foregroundColor: gold,
+                        centerTitle: true,
+                      ),
+                    ),
+                    darkTheme: ThemeData(
+                      useMaterial3: true,
+                      brightness: Brightness.dark,
+                      colorSchemeSeed: green,
+                      scaffoldBackgroundColor:
+                          const Color(0xFF101D19),
+                      appBarTheme: const AppBarTheme(
+                        backgroundColor: deepGreen,
+                        foregroundColor: gold,
+                        centerTitle: true,
+                      ),
+                    ),
+                    themeMode:
+                        dark ? ThemeMode.dark : ThemeMode.light,
+                    builder: (context, child) {
+                      return Directionality(
+                        textDirection: TextDirection.rtl,
+                        child: child!,
+                      );
+                    },
+                    home: const HomePage(),
+                  );
+                },
+              );
+            }
+          }
+
+          void openPage(BuildContext context, Widget page) {
+            Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => page),
+            );
+          }
+
+          class HomePage extends StatelessWidget {
+            const HomePage({super.key});
+
+            @override
+            Widget build(BuildContext context) {
+              final items = <(String, IconData, Widget)>[
+                (
+                  'القرآن الكريم',
+                  Icons.menu_book,
+                  const QuranPage()
+                ),
+                (
+                  'مواقيت الصلاة',
+                  Icons.access_time,
+                  const LocationPage(false)
+                ),
+                (
+                  'اتجاه القبلة',
+                  Icons.explore,
+                  const LocationPage(true)
+                ),
+                (
+                  'المسبحة الإلكترونية',
+                  Icons.touch_app,
+                  const CounterPage()
+                ),
+                (
+                  'أذكار الصباح',
+                  Icons.wb_sunny,
+                  const Reader('أذكار الصباح', morning)
+                ),
+                (
+                  'أذكار المساء',
+                  Icons.nightlight_round,
+                  const Reader('أذكار المساء', evening)
+                ),
+                (
+                  'أذكار النوم',
+                  Icons.bedtime,
+                  const Reader('أذكار النوم', sleep)
+                ),
+                (
+                  'أذكار الصلاة',
+                  Icons.mosque,
+                  const Reader('أذكار الصلاة', afterPrayer)
+                ),
+                (
+                  'الأدعية',
+                  Icons.volunteer_activism,
+                  const Reader('الأدعية', duas)
+                ),
+                (
+                  'الأحاديث النبوية',
+                  Icons.library_books,
+                  const Reader('الأحاديث النبوية', hadith)
+                ),
+                (
+                  'الآيات المفضلة',
+                  Icons.favorite,
+                  const FavoritesPage()
+                ),
+                (
+                  'عن التطبيق',
+                  Icons.info_outline,
+                  const Reader('عن التطبيق', about)
+                ),
+              ];
+
+              return Scaffold(
+                appBar: AppBar(
+                  title: const Text(
+                    'نــور الإيمــان',
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 26,
+                    ),
+                  ),
+                  actions: [
+                    IconButton(
+                      tooltip: 'الوضع الليلي',
+                      icon: Icon(
+                        nightMode.value
+                            ? Icons.light_mode
+                            : Icons.dark_mode,
+                      ),
+                      onPressed: () {
+                        nightMode.value = !nightMode.value;
+
+                        prefs.setBool(
+                          'night',
+                          nightMode.value,
+                        );
+                      },
+                    ),
+                  ],
+                ),
+                body: SafeArea(
+                  child: ListView(
+                    padding: const EdgeInsets.all(14),
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(22),
+                        decoration: BoxDecoration(
+                          gradient: const LinearGradient(
+                            colors: [deepGreen, green],
+                          ),
+                          borderRadius:
+                              BorderRadius.circular(25),
+                          border: Border.all(
+                            color: gold,
+                            width: 2,
+                          ),
+                        ),
+                        child: const Column(
+                          children: [
+                            Icon(
+                              Icons.mosque,
+                              size: 76,
+                              color: gold,
+                            ),
+                            SizedBox(height: 12),
+                            Text(
+                              'بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                color: gold,
+                                fontSize: 23,
+                                height: 1.8,
+                              ),
+                            ),
+                            SizedBox(height: 12),
+                            Text(
+                              '﴿ أَلَا بِذِكْرِ اللَّهِ تَطْمَئِنُّ الْقُلُوبُ ﴾',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 21,
+                                height: 1.8,
+                              ),
+                            ),
+                            SizedBox(height: 10),
+                            Text(
+                              'سورة الرعد • ٢٨',
+                              style: TextStyle(
+                                color: gold,
+                                fontSize: 16,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 18),
+                      GridView.builder(
+                        shrinkWrap: true,
+                        physics:
+                            const NeverScrollableScrollPhysics(),
+                        itemCount: items.length,
+                        gridDelegate:
+                            const SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: 2,
+                          mainAxisExtent: 145,
+                          mainAxisSpacing: 12,
+                          crossAxisSpacing: 12,
+                        ),
+                        itemBuilder: (context, i) {
+                          final item = items[i];
+
+                          return Material(
+                            color: green,
+                            borderRadius:
+                                BorderRadius.circular(20),
+                            child: InkWell(
+                              borderRadius:
+                                  BorderRadius.circular(20),
+                              onTap: () {
+                                openPage(context, item.$3);
+                              },
+                              child: Container(
+                                padding:
+                                    const EdgeInsets.all(8),
+                                decoration: BoxDecoration(
+                                  borderRadius:
+                                      BorderRadius.circular(20),
+                                  border: Border.all(
+                                    color: gold,
+                                    width: 1.5,
+                                  ),
+                                ),
+                                child: Column(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.center,
+                                  children: [
+                                    Icon(
+                                      item.$2,
+                                      color: gold,
+                                      size: 43,
+                                    ),
+                                    const SizedBox(height: 12),
+                                    Text(
+                                      item.$1,
+                                      textAlign: TextAlign.center,
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 17,
+                                        fontWeight:
+                                            FontWeight.bold,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                      const SizedBox(height: 25),
+                      const Text(
+                        'إعداد وإشراف: أبو سلسبيل',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 19,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      const Text(
+                        'نور الإيمان • الإصدار الثالث التجريبي',
+                        textAlign: TextAlign.center,
+                      ),
+                      const SizedBox(height: 20),
+                    ],
+                  ),
+                ),
+              );
+            }
+          }
+
+          class QuranPage extends StatefulWidget {
+            const QuranPage({super.key});
+
+            @override
+            State<QuranPage> createState() => _QuranPageState();
+          }
+
+          class _QuranPageState extends State<QuranPage> {
+            String search = '';
+
+            String normalize(String value) {
+              return value
+                  .replaceAll(RegExp(r'[\u064B-\u065F\u0670]'), '')
+                  .replaceAll(RegExp('[أإآٱ]'), 'ا')
+                  .replaceAll('ة', 'ه')
+                  .replaceAll('ى', 'ي')
+                  .trim();
+            }
+
+            Future<void> read(int number, [int verse = 1]) async {
+              await Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => SurahPage(number, verse),
+                ),
+              );
+
+              if (mounted) {
+                setState(() {});
+              }
+            }
+
+            @override
+            Widget build(BuildContext context) {
+              final list = List.generate(
+                114,
+                (i) => i + 1,
+              ).where((n) {
+                return normalize(
+                      q.getSurahNameArabic(n),
+                    ).contains(normalize(search)) ||
+                    '$n' == search.trim();
+              }).toList();
+
+              final last = prefs.getInt('lastSurah');
+              final verse = prefs.getInt('lastVerse') ?? 1;
+
+              return Scaffold(
+                appBar: AppBar(
+                  title: const Text('القرآن الكريم'),
+                ),
+                body: SafeArea(
+                  child: Column(
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: TextField(
+                          onChanged: (value) {
+                            setState(() => search = value);
+                          },
+                          decoration: InputDecoration(
+                            hintText: 'ابحث باسم السورة أو رقمها',
+                            prefixIcon: const Icon(Icons.search),
+                            border: OutlineInputBorder(
+                              borderRadius:
+                                  BorderRadius.circular(18),
+                            ),
+                          ),
+                        ),
+                      ),
+                      if (last != null)
+                        Card(
+                          color: green,
+                          child: ListTile(
+                            leading: const Icon(
+                              Icons.bookmark,
+                              color: gold,
+                            ),
+                            title: const Text(
+                              'متابعة القراءة',
+                              style: TextStyle(color: gold),
+                            ),
+                            subtitle: Text(
+                              '${q.getSurahNameArabic(last)}'
+                              ' • الآية $verse',
+                              style: const TextStyle(
+                                color: Colors.white,
+                              ),
+                            ),
+                            onTap: () => read(last, verse),
+                          ),
+                        ),
+                      Expanded(
+                        child: ListView.builder(
+                          itemCount: list.length,
+                          itemBuilder: (context, i) {
+                            final n = list[i];
+
+                            return Card(
+                              margin: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 5,
+                              ),
+                              child: ListTile(
+                                leading: CircleAvatar(
+                                  backgroundColor: green,
+                                  child: Text(
+                                    '$n',
+                                    style: const TextStyle(
+                                      color: gold,
+                                    ),
+                                  ),
+                                ),
+                                title: Text(
+                                  'سورة ${q.getSurahNameArabic(n)}',
+                                  style: const TextStyle(
+                                    fontSize: 21,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                                subtitle: Text(
+                                  'عدد الآيات: ${q.getVerseCount(n)}',
+                                ),
+                                trailing: const Icon(
+                                  Icons.menu_book,
+                                ),
+                                onTap: () => read(n),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            }
+          }
+
+          class SurahPage extends StatefulWidget {
+            final int number;
+            final int verse;
+
+            const SurahPage(
+              this.number,
+              this.verse, {
+              super.key,
+            });
+
+            @override
+            State<SurahPage> createState() => _SurahPageState();
+          }
+
+          class _SurahPageState extends State<SurahPage> {
+            late double font;
+            late int first;
+            late Set<String> favorites;
+
+            @override
+            void initState() {
+              super.initState();
+
+              font = prefs.getDouble('font') ?? 28;
+              first = widget.verse;
+
+              favorites = (
+                prefs.getStringList('favorites') ?? []
+              ).toSet();
+
+              if (prefs.getInt('lastSurah') != widget.number) {
+                prefs.setInt('lastSurah', widget.number);
+                prefs.setInt('lastVerse', first);
+              }
+            }
+
+            void resize(double value) {
+              setState(() {
+                font = (font + value)
+                    .clamp(18.0, 50.0)
+                    .toDouble();
+              });
+
+              prefs.setDouble('font', font);
+            }
+
+            Future<void> save(int verse) async {
+              await prefs.setInt('lastSurah', widget.number);
+              await prefs.setInt('lastVerse', verse);
+
+              if (!mounted) return;
+
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text('تم حفظ الآية $verse'),
+                ),
+              );
+            }
+
+            void favorite(int verse) {
+              final id = '${widget.number}:$verse';
+
+              setState(() {
+                if (favorites.contains(id)) {
+                  favorites.remove(id);
+                } else {
+                  favorites.add(id);
+                }
+              });
+
+              prefs.setStringList(
+                'favorites',
+                favorites.toList(),
+              );
+            }
+
+            @override
+            Widget build(BuildContext context) {
+              final n = widget.number;
+              final name = q.getSurahNameArabic(n);
+
+              return Scaffold(
+                appBar: AppBar(
+                  title: Text('سورة $name'),
+                  actions: [
+                    IconButton(
+                      onPressed: () => resize(-2),
+                      icon: const Icon(Icons.text_decrease),
+                    ),
+                    IconButton(
+                      onPressed: () => resize(2),
+                      icon: const Icon(Icons.text_increase),
+                    ),
+                  ],
+                ),
+                body: SafeArea(
+                  child: Column(
+                    children: [
+                      if (first > 1)
+                        TextButton(
+                          onPressed: () {
+                            setState(() => first = 1);
+                          },
+                          child: const Text(
+                            'العودة إلى بداية السورة',
+                          ),
+                        ),
+                      Expanded(
+                        child: ListView.builder(
+                          key: ValueKey(first),
+                          padding: const EdgeInsets.all(10),
+                          itemCount:
+                              q.getVerseCount(n) - first + 1,
+                          itemBuilder: (context, i) {
+                            final v = i + first;
+                            final text = q.getVerse(n, v);
+
+                            return Column(
+                              children: [
+                                if (v == 1 && n != 1 && n != 9)
+                                  const Padding(
+                                    padding:
+                                        EdgeInsets.all(18),
+                                    child: Text(
+                                      'بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ',
+                                      textAlign:
+                                          TextAlign.center,
+                                      style: TextStyle(
+                                        fontSize: 24,
+                                        height: 2,
+                                      ),
+                                    ),
+                                  ),
+                                Card(
+                                  child: Padding(
+                                    padding:
+                                        const EdgeInsets.all(15),
+                                    child: Column(
+                                      children: [
+                                        SelectableText(
+                                          text,
+                                          textAlign:
+                                              TextAlign.center,
+                                          style: TextStyle(
+                                            fontSize: font,
+                                            height: 2.1,
+                                          ),
+                                        ),
+                                        const Divider(),
+                                        Wrap(
+                                          spacing: 10,
+                                          crossAxisAlignment:
+                                              WrapCrossAlignment.center,
+                                          children: [
+                                            CircleAvatar(
+                                              backgroundColor: green,
+                                              child: Text(
+                                                '$v',
+                                                style:
+                                                    const TextStyle(
+                                                  color: gold,
+                                                ),
+                                              ),
+                                            ),
+                                            IconButton(
+                                              tooltip:
+                                                  'حفظ موضع القراءة',
+                                              onPressed: () =>
+                                                  save(v),
+                                              icon: const Icon(
+                                                Icons.bookmark_add,
+                                              ),
+                                            ),
+                                            IconButton(
+                                              tooltip: 'المفضلة',
+                                              onPressed: () =>
+                                                  favorite(v),
+                                              icon: Icon(
+                                                favorites.contains(
+                                                  '$n:$v',
+                                                )
+                                                    ? Icons.favorite
+                                                    : Icons.favorite_border,
+                                                color: Colors.red,
+                                              ),
+                                            ),
+                                            IconButton(
+                                              tooltip: 'نسخ الآية',
+                                              onPressed: () {
+                                                Clipboard.setData(
+                                                  ClipboardData(
+                                                    text:
+                                                        '$text\n[$name: $v]',
+                                                  ),
+                                                );
+                                              },
+                                              icon: const Icon(
+                                                Icons.copy,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            );
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            }
+          }
+
+          class FavoritesPage extends StatefulWidget {
+            const FavoritesPage({super.key});
+
+            @override
+            State<FavoritesPage> createState() =>
+                _FavoritesPageState();
+          }
+
+          class _FavoritesPageState extends State<FavoritesPage> {
+            @override
+            Widget build(BuildContext context) {
+              final list =
+                  prefs.getStringList('favorites') ?? [];
+
+              return Scaffold(
+                appBar: AppBar(
+                  title: const Text('الآيات المفضلة'),
+                ),
+                body: list.isEmpty
+                    ? const Center(
+                        child: Text(
+                          'لم تضف آيات إلى المفضلة بعد',
+                          style: TextStyle(fontSize: 20),
+                        ),
+                      )
+                    : ListView.builder(
+                        itemCount: list.length,
+                        itemBuilder: (context, i) {
+                          final parts = list[i].split(':');
+                          final n = int.parse(parts[0]);
+                          final v = int.parse(parts[1]);
+
+                          return Card(
+                            child: ListTile(
+                              title: Text(
+                                q.getVerse(n, v),
+                                style: const TextStyle(
+                                  fontSize: 22,
+                                  height: 1.8,
+                                ),
+                              ),
+                              subtitle: Text(
+                                '${q.getSurahNameArabic(n)} : $v',
+                              ),
+                              trailing: IconButton(
+                                icon: const Icon(
+                                  Icons.delete_outline,
+                                  color: Colors.red,
+                                ),
+                                onPressed: () async {
+                                  list.removeAt(i);
+                                  await prefs.setStringList(
+                                    'favorites',
+                                    list,
+                                  );
+
+                                  if (mounted) {
+                                    setState(() {});
+                                  }
+                                },
+                              ),
+                              onTap: () async {
+                                await Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (_) =>
+                                        SurahPage(n, v),
+                                  ),
+                                );
+
+                                if (mounted) {
+                                  setState(() {});
+                                }
+                              },
+                            ),
+                          );
+                        },
+                      ),
+              );
+            }
+          }
+
+          class CounterPage extends StatefulWidget {
+            const CounterPage({super.key});
+
+            @override
+            State<CounterPage> createState() =>
+                _CounterPageState();
+          }
+
+          class _CounterPageState extends State<CounterPage> {
+            final phrases = const [
+              'سبحان الله',
+              'الحمد لله',
+              'الله أكبر',
+              'لا إله إلا الله',
+              'أستغفر الله',
+              'سبحان الله وبحمده',
+              'لا حول ولا قوة إلا بالله',
+              'اللهم صل وسلم على نبينا محمد',
+            ];
+
+            int selected = 0;
+            int count = 0;
+            int target = 33;
+
+            @override
+            void initState() {
+              super.initState();
+
+              selected = prefs.getInt('selected') ?? 0;
+              count = prefs.getInt('count_$selected') ?? 0;
+              target = prefs.getInt('target') ?? 33;
+            }
+
+            void increase() {
+              setState(() => count++);
+
+              prefs.setInt('count_$selected', count);
+
+              if (count == target) {
+                HapticFeedback.mediumImpact();
+
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text(
+                      'تقبل الله منك، اكتمل العدد المحدد',
+                    ),
+                  ),
+                );
+              }
+            }
+
+            @override
+            Widget build(BuildContext context) {
+              return Scaffold(
+                appBar: AppBar(
+                  title: const Text('المسبحة الإلكترونية'),
+                ),
+                body: SingleChildScrollView(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    children: [
+                      const Icon(
+                        Icons.mosque,
+                        color: gold,
+                        size: 70,
+                      ),
+                      const SizedBox(height: 20),
+                      DropdownButton<int>(
+                        value: selected,
+                        isExpanded: true,
+                        items: List.generate(
+                          phrases.length,
+                          (i) => DropdownMenuItem(
+                            value: i,
+                            child: Text(
+                              phrases[i],
+                              style: const TextStyle(
+                                fontSize: 19,
+                              ),
+                            ),
+                          ),
+                        ),
+                        onChanged: (value) {
+                          if (value == null) return;
+
+                          setState(() {
+                            selected = value;
+                            count = prefs.getInt(
+                                  'count_$selected',
+                                ) ??
+                                0;
+                          });
+
+                          prefs.setInt('selected', selected);
+                        },
+                      ),
+                      const SizedBox(height: 20),
+                      Wrap(
+                        spacing: 8,
+                        children: [33, 100, 500, 1000]
+                            .map(
+                              (n) => ChoiceChip(
+                                label: Text('$n'),
+                                selected: n == target,
+                                onSelected: (_) {
+                                  setState(() => target = n);
+                                  prefs.setInt('target', n);
+                                },
+                              ),
+                            )
+                            .toList(),
+                      ),
+                      const SizedBox(height: 30),
+                      GestureDetector(
+                        onTap: increase,
+                        child: Container(
+                          height: 250,
+                          width: 250,
+                          decoration: BoxDecoration(
+                            color: deepGreen,
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: gold,
+                              width: 6,
+                            ),
+                          ),
+                          child: Column(
+                            mainAxisAlignment:
+                                MainAxisAlignment.center,
+                            children: [
+                              Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 25,
+                                ),
+                                child: FittedBox(
+                                  child: Text(
+                                    '$count',
+                                    style: const TextStyle(
+                                      fontSize: 68,
+                                      fontWeight: FontWeight.bold,
+                                      color: gold,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const Text(
+                                'اضغط للتسبيح',
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 19,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 22),
+                      LinearProgressIndicator(
+                        value: (count / target)
+                            .clamp(0.0, 1.0)
+                            .toDouble(),
+                        minHeight: 10,
+                        color: green,
+                      ),
+                      const SizedBox(height: 18),
+                      Text(
+                        '$count من $target',
+                        style: const TextStyle(fontSize: 22),
+                      ),
+                      const SizedBox(height: 20),
+                      OutlinedButton.icon(
+                        icon: const Icon(Icons.refresh),
+                        label: const Text('تصفير العداد'),
+                        onPressed: () async {
+                          final yes = await showDialog<bool>(
+                            context: context,
+                            builder: (context) => AlertDialog(
+                              title: const Text('تصفير العداد؟'),
+                              actions: [
+                                TextButton(
+                                  onPressed: () =>
+                                      Navigator.pop(context, false),
+                                  child: const Text('إلغاء'),
+                                ),
+                                TextButton(
+                                  onPressed: () =>
+                                      Navigator.pop(context, true),
+                                  child: const Text('نعم'),
+                                ),
+                              ],
+                            ),
+                          );
+
+                          if (yes == true && mounted) {
+                            setState(() => count = 0);
+                            prefs.setInt('count_$selected', 0);
+                          }
+                        },
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            }
+          }
+
+          class LocationPage extends StatefulWidget {
+            final bool compass;
+
+            const LocationPage(
+              this.compass, {
+              super.key,
+            });
+
+            @override
+            State<LocationPage> createState() =>
+                _LocationPageState();
+          }
+
+          class _LocationPageState extends State<LocationPage> {
+            Position? position;
+            String? error;
+            bool loading = true;
+
+            @override
+            void initState() {
+              super.initState();
+              locate();
+            }
+
+            Future<void> locate() async {
+              setState(() {
+                loading = true;
+                error = null;
+              });
+
+              try {
+                if (!await Geolocator.isLocationServiceEnabled()) {
+                  throw Exception('يرجى تشغيل خدمة الموقع');
+                }
+
+                var permission =
+                    await Geolocator.checkPermission();
+
+                if (permission == LocationPermission.denied) {
+                  permission =
+                      await Geolocator.requestPermission();
+                }
+
+                if (permission == LocationPermission.denied ||
+                    permission ==
+                        LocationPermission.deniedForever) {
+                  throw Exception(
+                    'يرجى السماح باستخدام الموقع من إعدادات التطبيق',
+                  );
+                }
+
+                final result =
+                    await Geolocator.getCurrentPosition(
+                  locationSettings: const LocationSettings(
+                    accuracy: LocationAccuracy.high,
+                    timeLimit: Duration(seconds: 30),
+                  ),
+                );
+
+                if (!mounted) return;
+
+                setState(() {
+                  position = result;
+                  loading = false;
+                });
+              } catch (e) {
+                if (!mounted) return;
+
+                setState(() {
+                  loading = false;
+                  error = e.toString().replaceFirst(
+                    'Exception: ',
+                    '',
+                  );
+                });
+              }
+            }
+
+            String time(DateTime value) {
+              final date = value.toLocal();
+
+              final hour = date.hour % 12 == 0
+                  ? 12
+                  : date.hour % 12;
+
+              final minute =
+                  date.minute.toString().padLeft(2, '0');
+
+              return '$hour:$minute ${date.hour >= 12 ? "م" : "ص"}';
+            }
+
+            Widget prayers() {
+              final p = position!;
+              final now = DateTime.now();
+
+              final coordinates =
+                  Coordinates(p.latitude, p.longitude);
+
+              final params =
+                  CalculationMethod.muslim_world_league
+                      .getParameters();
+
+              params.madhab = Madhab.shafi;
+
+              final times = PrayerTimes(
+                coordinates,
+                DateComponents.from(now),
+                params,
+              );
+
+              final values = <String, DateTime>{
+                'الفجر': times.fajr,
+                'الشروق': times.sunrise,
+                'الظهر': times.dhuhr,
+                'العصر': times.asr,
+                'المغرب': times.maghrib,
+                'العشاء': times.isha,
+              };
+
+              final next = values.entries.where(
+                (e) =>
+                    e.key != 'الشروق' &&
+                    e.value.isAfter(now),
+              );
+
+              final nextName = next.isEmpty
+                  ? 'فجر الغد'
+                  : next.first.key;
+
+              final nextTime = next.isEmpty
+                  ? PrayerTimes(
+                      coordinates,
+                      DateComponents.from(
+                        DateTime(
+                          now.year,
+                          now.month,
+                          now.day + 1,
+                        ),
+                      ),
+                      params,
+                    ).fajr
+                  : next.first.value;
+
+              final remaining = nextTime.difference(now);
+
+              final hours = remaining.inHours;
+              final minutes =
+                  remaining.inMinutes.remainder(60);
+
+              return ListView(
+                padding: const EdgeInsets.all(16),
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(22),
+                    decoration: BoxDecoration(
+                      color: green,
+                      borderRadius:
+                          BorderRadius.circular(22),
+                      border: Border.all(
+                        color: gold,
+                        width: 2,
+                      ),
+                    ),
+                    child: Column(
+                      children: [
+                        const Icon(
+                          Icons.mosque,
+                          color: gold,
+                          size: 65,
+                        ),
+                        const Text(
+                          'الصلاة القادمة',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 20,
+                          ),
+                        ),
+                        Text(
+                          nextName,
+                          style: const TextStyle(
+                            color: gold,
+                            fontSize: 32,
+                          ),
+                        ),
+                        Text(
+                          time(nextTime),
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 27,
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        Text(
+                          'المتبقي: $hours ساعة و$minutes دقيقة',
+                          style: const TextStyle(
+                            color: gold,
+                            fontSize: 18,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  ...values.entries.map(
+                    (e) => Card(
+                      child: ListTile(
+                        leading: const Icon(
+                          Icons.access_time,
+                        ),
+                        title: Text(
+                          e.key,
+                          style: const TextStyle(
+                            fontSize: 22,
+                          ),
+                        ),
+                        trailing: Text(
+                          time(e.value),
+                          style: const TextStyle(
+                            fontSize: 20,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                  const Text(
+                    'طريقة الحساب: رابطة العالم الإسلامي\n'
+                    'حساب العصر: مذهب الشافعي\n\n'
+                    'تأكد من ضبط المنطقة الزمنية للهاتف.\n'
+                    'قد تختلف المواقيت عن التقويم الرسمي المحلي.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      height: 1.8,
+                      fontSize: 16,
+                    ),
+                  ),
+                ],
+              );
+            }
+
+            Widget compass() {
+              final p = position!;
+
+              final lat = p.latitude * math.pi / 180;
+              final kaaba = 21.422487 * math.pi / 180;
+
+              final delta =
+                  (39.826206 - p.longitude) * math.pi / 180;
+
+              final direction = (
+                math.atan2(
+                  math.sin(delta),
+                  math.cos(lat) * math.tan(kaaba) -
+                      math.sin(lat) * math.cos(delta),
+                ) *
+                    180 /
+                    math.pi +
+                    360
+              ) % 360;
+
+              final stream = FlutterCompass.events;
+
+              if (stream == null) {
+                return Center(
+                  child: Text(
+                    'البوصلة غير متوفرة\n'
+                    'زاوية القبلة من الشمال الحقيقي: '
+                    '${direction.toStringAsFixed(1)}°',
+                    textAlign: TextAlign.center,
+                  ),
+                );
+              }
+
+              return StreamBuilder<CompassEvent>(
+                stream: stream,
+                builder: (context, snapshot) {
+                  final heading = snapshot.data?.heading;
+
+                  if (snapshot.hasError ||
+                      (snapshot.hasData && heading == null)) {
+                    return Center(
+                      child: Text(
+                        'تعذر قراءة البوصلة.\n'
+                        'زاوية القبلة: '
+                        '${direction.toStringAsFixed(1)}°',
+                        textAlign: TextAlign.center,
+                      ),
+                    );
+                  }
+
+                  if (heading == null) {
+                    return const Center(
+                      child: CircularProgressIndicator(),
+                    );
+                  }
+
+                  final angle =
+                      (direction - heading) * math.pi / 180;
+
+                  return SingleChildScrollView(
+                    padding: const EdgeInsets.all(24),
+                    child: Center(
+                      child: Column(
+                        children: [
+                          const SizedBox(height: 30),
+                          const Text(
+                            'اتجاه الكعبة المشرفة',
+                            style: TextStyle(
+                              fontSize: 25,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          const SizedBox(height: 30),
+                          Container(
+                            width: 280,
+                            height: 280,
+                            decoration: BoxDecoration(
+                              color: deepGreen,
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: gold,
+                                width: 6,
+                              ),
+                            ),
+                            child: Center(
+                              child: Transform.rotate(
+                                angle: angle,
+                                child: const Icon(
+                                  Icons.navigation,
+                                  color: gold,
+                                  size: 160,
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 25),
+                          Text(
+                            'زاوية القبلة: '
+                            '${direction.toStringAsFixed(1)}°',
+                            style: const TextStyle(
+                              fontSize: 23,
+                            ),
+                          ),
+                          const SizedBox(height: 20),
+                          const Text(
+                            'ضع الهاتف على سطح مستوٍ.\n'
+                            'ابتعد عن المعادن والمغناطيس.\n'
+                            'يمكن معايرة البوصلة بحركة رقم 8.\n\n'
+                            'الاتجاه تقريبي وقد يتأثر بحساس الهاتف '
+                            'والفرق بين الشمال الحقيقي والمغناطيسي.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 17,
+                              height: 1.8,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              );
+            }
+
+            @override
+            Widget build(BuildContext context) {
+              return Scaffold(
+                appBar: AppBar(
+                  title: Text(
+                    widget.compass
+                        ? 'اتجاه القبلة'
+                        : 'مواقيت الصلاة',
+                  ),
+                  actions: [
+                    IconButton(
+                      icon: const Icon(Icons.refresh),
+                      onPressed: loading ? null : locate,
+                    ),
+                  ],
+                ),
+                body: SafeArea(
+                  child: loading
+                      ? const Center(
+                          child: CircularProgressIndicator(),
+                        )
+                      : error != null
+                          ? Center(
+                              child: SingleChildScrollView(
+                                padding:
+                                    const EdgeInsets.all(24),
+                                child: Column(
+                                  children: [
+                                    const Icon(
+                                      Icons.location_off,
+                                      size: 70,
+                                    ),
+                                    const SizedBox(height: 20),
+                                    Text(
+                                      error!,
+                                      textAlign:
+                                          TextAlign.center,
+                                    ),
+                                    const SizedBox(height: 20),
+                                    ElevatedButton(
+                                      onPressed: locate,
+                                      child: const Text(
+                                        'إعادة المحاولة',
+                                      ),
+                                    ),
+                                    TextButton(
+                                      onPressed: () {
+                                        Geolocator
+                                            .openLocationSettings();
+                                      },
+                                      child: const Text(
+                                        'إعدادات الموقع',
+                                      ),
+                                    ),
+                                    TextButton(
+                                      onPressed: () {
+                                        Geolocator
+                                            .openAppSettings();
+                                      },
+                                      child: const Text(
+                                        'أذونات التطبيق',
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            )
+                          : widget.compass
+                              ? compass()
+                              : StreamBuilder<int>(
+                                  stream: Stream<int>.periodic(
+                                    const Duration(seconds: 30),
+                                    (i) => i,
+                                  ),
+                                  builder: (context, snapshot) =>
+                                      prayers(),
+                                ),
+                ),
+              );
+            }
+          }
+
+          class Reader extends StatefulWidget {
+            final String title;
+            final String text;
+
+            const Reader(
+              this.title,
+              this.text, {
+              super.key,
+            });
+
+            @override
+            State<Reader> createState() => _ReaderState();
+          }
+
+          class _ReaderState extends State<Reader> {
+            double size = 23;
+
+            @override
+            void initState() {
+              super.initState();
+              size = prefs.getDouble('readerFont') ?? 23;
+            }
+
+            void resize(double amount) {
+              setState(() {
+                size = (size + amount)
+                    .clamp(16.0, 48.0)
+                    .toDouble();
+              });
+
+              prefs.setDouble('readerFont', size);
+            }
+
+            @override
+            Widget build(BuildContext context) {
+              return Scaffold(
+                appBar: AppBar(
+                  title: Text(widget.title),
+                  actions: [
+                    IconButton(
+                      onPressed: () => resize(-2),
+                      icon: const Icon(Icons.text_decrease),
+                    ),
+                    IconButton(
+                      onPressed: () => resize(2),
+                      icon: const Icon(Icons.text_increase),
+                    ),
+                  ],
+                ),
+                floatingActionButton: FloatingActionButton(
+                  backgroundColor: green,
+                  foregroundColor: gold,
+                  onPressed: () {
+                    Clipboard.setData(
+                      ClipboardData(text: widget.text),
+                    );
+
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text('تم نسخ النص'),
+                      ),
+                    );
+                  },
+                  child: const Icon(Icons.copy),
+                ),
+                body: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(
+                    15,
+                    20,
+                    15,
+                    100,
+                  ),
+                  child: Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(20),
+                      child: Column(
+                        children: [
+                          const Icon(
+                            Icons.auto_stories,
+                            color: gold,
+                            size: 58,
+                          ),
+                          const SizedBox(height: 12),
+                          Text(
+                            widget.title,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 25,
+                            ),
+                          ),
+                          const Divider(
+                            height: 40,
+                            color: gold,
+                          ),
+                          SelectableText(
+                            widget.text,
+                            style: TextStyle(
+                              height: 2,
+                              fontSize: size,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            }
+          }
+
+          const morning = '''
+          أصبحنا وأصبح الملك لله، والحمد لله، لا إله إلا الله وحده لا شريك له، له الملك وله الحمد وهو على كل شيء قدير.
+
+          رب أسألك خير ما في هذا اليوم وخير ما بعده، وأعوذ بك من شر ما في هذا اليوم وشر ما بعده، رب أعوذ بك من الكسل وسوء الكبر، رب أعوذ بك من عذاب في النار وعذاب في القبر.
+
+          ـــــــــــــــــــــ
+
+          سيد الاستغفار:
+
+          اللهم أنت ربي لا إله إلا أنت، خلقتني وأنا عبدك، وأنا على عهدك ووعدك ما استطعت، أعوذ بك من شر ما صنعت، أبوء لك بنعمتك علي وأبوء بذنبي، فاغفر لي، فإنه لا يغفر الذنوب إلا أنت.
+
+          ـــــــــــــــــــــ
+
+          بسم الله الذي لا يضر مع اسمه شيء في الأرض ولا في السماء وهو السميع العليم.
+
+          ثلاث مرات.
+
+          ـــــــــــــــــــــ
+
+          قراءة سورة الإخلاص والفلق والناس ثلاث مرات لكل سورة.
+
+          ـــــــــــــــــــــ
+
+          سبحان الله وبحمده.
+
+          مائة مرة.
+          ''';
+
+          const evening = '''
+          أمسينا وأمسى الملك لله، والحمد لله، لا إله إلا الله وحده لا شريك له، له الملك وله الحمد وهو على كل شيء قدير.
+
+          رب أسألك خير ما في هذه الليلة وخير ما بعدها، وأعوذ بك من شر ما في هذه الليلة وشر ما بعدها، رب أعوذ بك من الكسل وسوء الكبر، رب أعوذ بك من عذاب في النار وعذاب في القبر.
+
+          ـــــــــــــــــــــ
+
+          بسم الله الذي لا يضر مع اسمه شيء في الأرض ولا في السماء وهو السميع العليم.
+
+          ثلاث مرات.
+
+          ـــــــــــــــــــــ
+
+          أعوذ بكلمات الله التامات من شر ما خلق.
+
+          ـــــــــــــــــــــ
+
+          قراءة سورة الإخلاص والفلق والناس ثلاث مرات لكل سورة.
+
+          ـــــــــــــــــــــ
+
+          سبحان الله وبحمده.
+
+          مائة مرة.
+          ''';
+
+          const sleep = '''
+          باسمك اللهم أموت وأحيا.
+
+          ـــــــــــــــــــــ
+
+          قراءة آية الكرسي.
+
+          ـــــــــــــــــــــ
+
+          قراءة سورة الإخلاص والفلق والناس والنفث في الكفين ومسح ما استطعت من الجسد، ثلاث مرات.
+
+          ـــــــــــــــــــــ
+
+          سبحان الله 33 مرة.
+
+          الحمد لله 33 مرة.
+
+          الله أكبر 34 مرة.
+
+          ـــــــــــــــــــــ
+
+          عند الاستيقاظ:
+
+          الحمد لله الذي أحيانا بعد ما أماتنا وإليه النشور.
+          ''';
+
+          const afterPrayer = '''
+          أستغفر الله.
+
+          ثلاث مرات.
+
+          ـــــــــــــــــــــ
+
+          اللهم أنت السلام ومنك السلام تباركت يا ذا الجلال والإكرام.
+
+          ـــــــــــــــــــــ
+
+          سبحان الله 33 مرة.
+
+          الحمد لله 33 مرة.
+
+          الله أكبر 33 مرة.
+
+          وتتمة المائة:
+
+          لا إله إلا الله وحده لا شريك له، له الملك وله الحمد وهو على كل شيء قدير.
+
+          ـــــــــــــــــــــ
+
+          قراءة آية الكرسي.
+          ''';
+
+          const duas = '''
+          دعاء الوالدين
+
+          رب ارحمهما كما ربياني صغيرًا.
+
+          الإسراء: 24.
+
+          ـــــــــــــــــــــ
+
+          دعاء المغفرة
+
+          ربنا ظلمنا أنفسنا وإن لم تغفر لنا وترحمنا لنكونن من الخاسرين.
+
+          الأعراف: 23.
+
+          ـــــــــــــــــــــ
+
+          دعاء الرزق
+
+          رب إني لما أنزلت إلي من خير فقير.
+
+          القصص: 24.
+
+          ـــــــــــــــــــــ
+
+          دعاء تفريج الكرب
+
+          لا إله إلا أنت سبحانك إني كنت من الظالمين.
+
+          الأنبياء: 87.
+
+          ـــــــــــــــــــــ
+
+          دعاء الشفاء
+
+          اللهم رب الناس أذهب البأس، اشف أنت الشافي، لا شفاء إلا شفاؤك، شفاء لا يغادر سقمًا.
+
+          ـــــــــــــــــــــ
+
+          دعاء طلب العلم
+
+          رب زدني علمًا.
+
+          طه: 114.
+
+          ـــــــــــــــــــــ
+
+          دعاء الثبات
+
+          ربنا لا تزغ قلوبنا بعد إذ هديتنا وهب لنا من لدنك رحمة إنك أنت الوهاب.
+
+          آل عمران: 8.
+
+          ـــــــــــــــــــــ
+
+          دعاء الدنيا والآخرة
+
+          ربنا آتنا في الدنيا حسنة وفي الآخرة حسنة وقنا عذاب النار.
+
+          البقرة: 201.
+
+          ـــــــــــــــــــــ
+
+          دعاء العفو
+
+          اللهم إنك عفو تحب العفو فاعف عني.
+
+          ـــــــــــــــــــــ
+
+          دعاء حسن العبادة
+
+          اللهم أعني على ذكرك وشكرك وحسن عبادتك.
+          ''';
+
+          const hadith = '''
+          الأعمال بالنيات
+
+          قال رسول الله ﷺ:
+
+          «إنما الأعمال بالنيات، وإنما لكل امرئ ما نوى».
+
+          متفق عليه، وهذا جزء من الحديث.
+
+          الشرح:
+          ينبغي إخلاص النية لله تعالى في جميع الأعمال.
+
+          ـــــــــــــــــــــ
+
+          فضل القرآن
+
+          قال رسول الله ﷺ:
+
+          «خيركم من تعلم القرآن وعلمه».
+
+          رواه البخاري.
+
+          الشرح:
+          بيان فضل تعلم كتاب الله وتعليمه للناس.
+
+          ـــــــــــــــــــــ
+
+          محبة الخير
+
+          قال رسول الله ﷺ:
+
+          «لا يؤمن أحدكم حتى يحب لأخيه ما يحب لنفسه».
+
+          متفق عليه.
+
+          الشرح:
+          من كمال الإيمان محبة الخير للآخرين.
+
+          ـــــــــــــــــــــ
+
+          فضل الذكر
+
+          قال رسول الله ﷺ:
+
+          «كلمتان خفيفتان على اللسان، ثقيلتان في الميزان، حبيبتان إلى الرحمن: سبحان الله وبحمده، سبحان الله العظيم».
+
+          متفق عليه.
+
+          ـــــــــــــــــــــ
+
+          الرحمة
+
+          قال رسول الله ﷺ:
+
+          «من لا يرحم لا يرحم».
+
+          متفق عليه.
+          ''';
+
+          const about = '''
+          نور الإيمان
+
+          الإصدار الثالث التجريبي
+
+          إعداد وإشراف
+
+          أبو سلسبيل
+
+          ـــــــــــــــــــــ
+
+          تطبيق إسلامي للقراءة والذكر والعبادة.
+
+          بدون إعلانات أو صوتيات.
+
+          النص القرآني من مكتبة quran.
+
+          حساب مواقيت الصلاة بواسطة مكتبة adhan.
+
+          يستخدم الموقع عند طلب مواقيت الصلاة واتجاه القبلة.
+
+          الأحاديث والأذكار والأدعية مختارات تعليمية وليست موسوعات كاملة.
+
+          ـــــــــــــــــــــ
+
+          نسأل الله القبول والإخلاص، وأن يجعل هذا العمل نافعًا للمسلمين.
+
+          لا تنسونا من صالح دعائكم.
+          ''';
+          DART
+
+      - name: Format Dart code
+        run: |
+          cd nooraliman
+          dart format lib/main.dart
+
+      - name: Install dependencies
+        run: |
+          cd nooraliman
+          flutter pub get
+
+      - name: Check application
+        run: |
+          cd nooraliman
+          flutter analyze --no-fatal-infos --no-fatal-warnings
+
+      - name: Build Android APK
+        run: |
+          cd nooraliman
+          flutter build apk --release
+
+      - name: Prepare APK
+        run: |
+          mkdir -p output
+
+          cp nooraliman/build/app/outputs/flutter-apk/app-release.apk \
+            output/Noor-Al-Iman-V3.apk
+
+          ls -lh output/
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Noor-Al-Iman-V3-APK
+          path: output/Noor-Al-Iman-V3.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload source code
+        uses: actions/upload-artifact@v4
+        with:
+          name: Noor-Al-Iman-V3-Source
+          path: |
+            nooraliman/lib/
+            nooraliman/android/
+            nooraliman/pubspec.yaml
+            nooraliman/pubspec.lock
+          retention-days: 30
