@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport"
+          content="width=device-width, initial-scale=1">
+
+    <title>تفسير القرآن الكريم | نور الإيمان</title>
+
+    <link rel="stylesheet" href="css/tafsir.css">
+    <script src="js/tafsir.js" defer></script>
+</head>
+
+<body>
+
+<header>
+    <a href="index.html" class="back">
+        الرئيسية
+    </a>
+
+    <h1>📚 تفسير القرآن الكريم</h1>
+
+    <p>نور الإيمان</p>
+</header>
+
+<main>
+
+    <section class="panel">
+
+        <label for="surah">اختر السورة</label>
+        <select id="surah" disabled></select>
+
+        <label for="ayah">اختر الآية</label>
+        <select id="ayah" disabled></select>
+
+        <div class="controls">
+
+            <button id="increase">
+                تكبير الخط +
+            </button>
+
+            <button id="decrease">
+                تصغير الخط −
+            </button>
+
+            <button id="theme">
+                🌙 الوضع الليلي
+            </button>
+
+        </div>
+
+    </section>
+
+    <section class="panel">
+
+        <input
+            id="search"
+            type="search"
+            placeholder="ابحث في الآيات والتفسير..."
+            aria-label="البحث في التفسير"
+            disabled
+        >
+
+        <div id="results"></div>
+
+    </section>
+
+    <section class="panel">
+
+        <p id="status" role="status">
+            جارٍ تحميل بيانات التفسير...
+        </p>
+
+        <h2 id="title"></h2>
+
+        <article class="quran">
+            <p id="verse"></p>
+        </article>
+
+        <h3>📖 تفسير الآية</h3>
+
+        <article id="explanation"></article>
+
+        <p id="source"></p>
+
+    </section>
+
+    <div class="navigation">
+
+        <button id="previous" disabled>
+            الآية السابقة
+        </button>
+
+        <button id="next" disabled>
+            الآية التالية
+        </button>
+
+    </div>
+
+</main>
+
+<footer>
+    تطبيق نور الإيمان
+</footer>
+
+</body>
+</html>
