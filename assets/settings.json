@@ -1,0 +1,31 @@
+{
+  "appName": "نور الإيمان",
+  "author": "أبو سلسبيل",
+  "language": "ar",
+  "country": "الجزائر",
+  "countryCode": "DZ",
+  "province": "توقرت",
+  "municipality": "الطيبات",
+  "timezone": "Africa/Algiers",
+  "utcOffset": 1,
+  "daylightSaving": false,
+  "asrShadowFactor": 1,
+  "automaticLocation": false,
+  "offlineMode": true,
+  "audioEnabled": false,
+  "adsEnabled": false,
+  "silentNotifications": true,
+  "primaryColor": "#064E3B",
+  "secondaryColor": "#EAC76A",
+  "backgroundColor": "#FFFBEE",
+  "fontSize": 26,
+  "darkMode": false,
+  "prayerAdjustments": {
+    "fajr": 0,
+    "sunrise": 0,
+    "dhuhr": 0,
+    "asr": 0,
+    "maghrib": 0,
+    "isha": 0
+  }
+}
